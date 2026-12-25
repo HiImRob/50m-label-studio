@@ -1,0 +1,6 @@
+{
+  "name": "T50M Pro Label Studio",
+  "description": "Mobile thermal label designer and printer utility for the SUPVAN / Katasymbol T50M Pro over Bluetooth LE and USB-C.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
