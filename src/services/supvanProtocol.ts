@@ -448,7 +448,9 @@ export function encodeT5080PageChunks(
       const merged = new Uint8Array(n * buffers[offset].length);
       for (let i = 0; i < n; i++) merged.set(buffers[offset + i], i * buffers[offset].length);
       const comp = compressT5080Buffer(merged);
-      if (comp.length <= 4096 || n === 1) {
+      // Keep BLE chunks <= 4000 bytes (at most 8 x 500-byte frames) to avoid overflowing
+      // smaller UART/BLE receive buffers on dense, high-entropy labels such as large QR codes.
+      if (comp.length <= 4000 || n === 1) {
         chosen = comp;
         chosenN = n;
         break;
@@ -1450,7 +1452,11 @@ export async function connectBlePrinter(
    * - Send each 512-byte frame in 128-byte pieces, 10 ms apart.
    * - acksDataFrames is false on BLE (printer does not reply to individual 512B frames).
    */
-  const btSendChunk = (stream: Uint8Array, signal?: AbortSignal): Promise<void> =>
+  const btSendChunk = (
+    stream: Uint8Array,
+    signal?: AbortSignal,
+    chunkLabel = '1/1'
+  ): Promise<void> =>
     serializeBle(async () => {
       const profile = activeProfile ?? {
         char: defaultWriteChar,
@@ -1466,16 +1472,39 @@ export async function connectBlePrinter(
         btCommandFrame(BT_CMD.NEXTFRM_BULK, 512, frames.length),
         16,
         profile.preferAck,
-        `5C(${frames.length}f)`
+        `5C(${chunkLabel}:${frames.length}f)`
       );
       await sleep(10, signal);
-      await decoder.next((f) => f[7] === BT_CMD.NEXTFRM_BULK, 4000, signal);
+      const ack5c = await decoder.next((f) => f[7] === BT_CMD.NEXTFRM_BULK, 4000, signal);
+      if (!ack5c) {
+        pushLog({
+          dir: 'INFO',
+          label: '5C-TIMEOUT',
+          hex: `No ack for chunk ${chunkLabel} (${stream.length}B, ${frames.length}f)`,
+        });
+        throw new PrinterError(
+          `Printer did not acknowledge data transfer header for chunk ${chunkLabel}.`,
+          'timeout'
+        );
+      }
 
-      for (const f of frames) {
+      // Use GATT write-with-response when supported so Android flow-controls large multi-frame
+      // QR transfers instead of flooding the printer's BLE-to-UART receive buffer.
+      const useAckWrites = profile.preferAck && Boolean(profile.char.properties.write);
+      const piecePauseMs = useAckWrites ? 10 : 22;
+      const framePauseMs = useAckWrites ? 25 : 45;
+
+      for (let i = 0; i < frames.length; i++) {
         if (signal?.aborted) throw new PrinterError('Cancelled', 'cancelled');
-        decoder.clear();
-        await writeRaw(profile.char, f, 128, false, 'DATA', 10);
-        await sleep(10, signal);
+        await writeRaw(
+          profile.char,
+          frames[i],
+          128,
+          useAckWrites,
+          `D${i + 1}/${frames.length}`,
+          piecePauseMs
+        );
+        await sleep(framePauseMs, signal);
       }
     });
 
@@ -1625,27 +1654,57 @@ export async function connectBlePrinter(
 
       // 3. Stream each LZMA chunk when buffer is not full (20 ms polls)
       for (let p = 0; p < sequence.length; p++) {
+        const chunks = sequence[p];
         job.onStatus?.(`Sending copy ${p + 1} of ${totalCopies}...`, p + 1, totalCopies);
-        for (const chunk of sequence[p]) {
+        for (let ci = 0; ci < chunks.length; ci++) {
+          const chunk = chunks[ci];
+          const chunkLabel = `${ci + 1}/${chunks.length}`;
+          let bufferReady = false;
           for (let guard = 0; guard < 400; guard++) {
             s = await getBtStatus();
-            assertPrintable(s, 'before data chunk');
+            assertPrintable(s, `before chunk ${chunkLabel}`);
             if (!s.printing && !s.busy && !s.warnings.includes('Low battery, please charge')) {
               throw new PrinterError('Printing was stopped on the device.', 'status');
             }
-            if (!s.bufferFull) break;
+            if (!s.bufferFull) {
+              bufferReady = true;
+              break;
+            }
             await sleep(20, job.signal);
           }
+          if (!bufferReady) {
+            throw new PrinterError(
+              `Printer buffer stayed full before sending chunk ${chunkLabel}.`,
+              'timeout'
+            );
+          }
+
+          if (chunks.length > 1) {
+            job.onStatus?.(
+              `Sending copy ${p + 1} of ${totalCopies} (part ${chunkLabel})...`,
+              p + 1,
+              totalCopies
+            );
+          }
+          pushLog({
+            dir: 'INFO',
+            label: 'CHUNK',
+            hex: `${chunkLabel} ${chunk.data.length}B spd=${chunk.speed}`,
+          });
+
           bytesSent += chunk.data.length;
           chunksSent++;
-          await btSendChunk(chunk.data, job.signal);
-          await sleep(20, job.signal);
-          await btCommand(BT_CMD.BUF_FULL, chunk.data.length, chunk.speed);
+          await btSendChunk(chunk.data, job.signal, chunkLabel);
+          await sleep(30, job.signal);
+          const bufReply = await btCommand(BT_CMD.BUF_FULL, chunk.data.length, chunk.speed);
+          const bufStatus = parseT5080Status(asUsbReportFromBtFrame(bufReply));
+          assertPrintable(bufStatus, `after chunk ${chunkLabel}`);
         }
       }
 
-      // 4. Wait until printing finishes (100 ms polls, up to 1200)
+      // 4. Wait until printing finishes (100 ms polls, up to 1200 = ~2 min)
       job.onStatus?.('Printing...', totalCopies, totalCopies);
+      let finishedCleanly = false;
       for (let tries = 0; tries < 1200; tries++) {
         await sleep(100, job.signal);
         s = await getBtStatus();
@@ -1655,7 +1714,23 @@ export async function connectBlePrinter(
           Math.min(totalCopies, s.pagesPrinted + 1),
           totalCopies
         );
-        if (!s.printing && !s.busy) break;
+        if (!s.printing && !s.busy) {
+          finishedCleanly = true;
+          break;
+        }
+      }
+
+      pushLog({
+        dir: 'INFO',
+        label: 'END-STA',
+        hex: `ok=${finishedCleanly} pages=${s.pagesPrinted} [${bytesToHex(s.raw.subarray(1, 9))}]`,
+      });
+
+      if (!finishedCleanly) {
+        throw new PrinterError(
+          'Print timed out — the printer stayed busy or got stuck mid-print. Check the paper roll and retry.',
+          'timeout'
+        );
       }
 
       const rxDelta = rxPacketCount - rxBefore;
@@ -1663,7 +1738,7 @@ export async function connectBlePrinter(
         bytesSent,
         rxDelta,
         chunksSent,
-        statusMessage: `Printed ${totalCopies} ${totalCopies === 1 ? 'label' : 'labels'} (${bytesSent} B LZMA, ${rxDelta} replies).`,
+        statusMessage: `Printed ${totalCopies} ${totalCopies === 1 ? 'label' : 'labels'} (${bytesSent} B LZMA, ${chunksSent} ${chunksSent === 1 ? 'chunk' : 'chunks'}, ${rxDelta} replies).`,
       };
     } catch (err) {
       try {
