@@ -153,12 +153,12 @@ export function rasterizeLabelToBitmap(
     } else if (block.type === 'qr') {
       const payload = buildQrPayloadString(block);
       const qr = generateQrMatrix(payload, block.ecc);
-      const targetPx = Math.min(
+      const requestedPx = Math.min(
         printableW,
         Math.round(block.sizeMm * DOTS_PER_MM)
       );
-      const modulePx = Math.max(1, Math.floor(targetPx / qr.size));
-      const drawnSize = modulePx * qr.size;
+      const drawnSize = Math.min(printableW, Math.max(requestedPx, Math.min(printableW, qr.size)));
+      const step = drawnSize / qr.size;
 
       let startX = padX;
       if (block.align === 'center') {
@@ -168,14 +168,14 @@ export function rasterizeLabelToBitmap(
       }
 
       for (let r = 0; r < qr.size; r++) {
+        const y0 = Math.round(cursorY + r * step);
+        const y1 = Math.round(cursorY + (r + 1) * step);
+        const h = Math.max(1, y1 - y0);
         for (let c = 0; c < qr.size; c++) {
           if (qr.modules[r][c]) {
-            ctx.fillRect(
-              startX + c * modulePx,
-              cursorY + r * modulePx,
-              modulePx,
-              modulePx
-            );
+            const x0 = Math.round(startX + c * step);
+            const x1 = Math.round(startX + (c + 1) * step);
+            ctx.fillRect(x0, y0, Math.max(1, x1 - x0), h);
           }
         }
       }

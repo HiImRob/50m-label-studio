@@ -23,11 +23,13 @@ interface LiveLabelPreviewProps {
 
 function QrBlockSvg({
   block,
+  maxMm,
   pxPerMm,
   inkColor,
   bgColor,
 }: {
   block: QrBlock;
+  maxMm: number;
   pxPerMm: number;
   inkColor: string;
   bgColor: string;
@@ -38,7 +40,7 @@ function QrBlockSvg({
     [payload, block.ecc]
   );
 
-  const sizePx = Math.round(block.sizeMm * pxPerMm);
+  const sizePx = Math.round(Math.min(block.sizeMm, maxMm) * pxPerMm);
 
   return (
     <svg
@@ -243,6 +245,7 @@ export function LiveLabelPreview({
                     {block.type === 'qr' && (
                       <QrBlockSvg
                         block={block}
+                        maxMm={roll.printableWidthMm}
                         pxPerMm={pxPerMm}
                         inkColor={inkColor}
                         bgColor={paperBg}

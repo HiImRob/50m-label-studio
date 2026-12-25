@@ -13,8 +13,12 @@ import {
 import { useState } from 'react';
 import { T50M_ROLL_CATALOG } from '../data/rolls';
 import {
+  BLE_CHUNK_MODE_OPTIONS,
+  BleChunkMode,
   BleDiagnostics,
+  getBleChunkMode,
   getBrowserTransportCapabilities,
+  setBleChunkMode,
 } from '../services/supvanProtocol';
 import { APP_BUILD_TIME, APP_VERSION_LABEL } from '../version';
 import {
@@ -49,6 +53,12 @@ export function PrinterConnectionSheet({
   onClose,
 }: PrinterConnectionSheetProps) {
   const [copiedDiag, setCopiedDiag] = useState(false);
+  const [chunkMode, setChunkMode] = useState<BleChunkMode>(() => getBleChunkMode());
+
+  const handleSelectChunkMode = (mode: BleChunkMode) => {
+    setBleChunkMode(mode);
+    setChunkMode(mode);
+  };
 
   if (!open) return null;
 
@@ -274,6 +284,7 @@ export function PrinterConnectionSheet({
                         `Version: ${APP_VERSION_LABEL} (${APP_BUILD_TIME})`,
                         `Device: ${diagnostics.deviceName}`,
                         `Active Mode: ${diagnostics.activeProfileLabel ?? 'unmatched'}`,
+                        `Chunk Mode: ${chunkMode}`,
                         `Write UUID: ${diagnostics.selectedWriteUuid ?? 'none'}`,
                         `Notify UUID: ${diagnostics.selectedNotifyUuid ?? 'none'}`,
                         `TX Bytes: ${diagnostics.txBytesSent} | RX Packets: ${diagnostics.rxPacketCount}`,
@@ -306,6 +317,36 @@ export function PrinterConnectionSheet({
                       </>
                     )}
                   </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[#59626D]">
+                  BLE Transfer Mode (for large QR labels):
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {BLE_CHUNK_MODE_OPTIONS.map((opt) => {
+                    const active = chunkMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectChunkMode(opt.id)}
+                        className={`min-h-[44px] px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+                          active
+                            ? 'bg-[#FFF7F4] border-[#D84A1B] text-[#111315]'
+                            : 'bg-white border-[#DFE3E8] text-[#59626D] hover:bg-[#F8F9FA]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold text-[#111315] leading-tight">
+                          {opt.label}
+                        </div>
+                        <div className="text-[10px] leading-tight truncate">
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

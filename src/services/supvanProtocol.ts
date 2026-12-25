@@ -27,7 +27,7 @@ export const T50M_PRODUCT_ID = 0x2070;
 
 export const REPORT_SIZE = 64;
 export const T5080_HEAD_DOTS = 384; // 48 mm @ 8 dots/mm (203 DPI)
-export const PROTOCOL_BUILD_TAG = 'ble-v3';
+export const PROTOCOL_BUILD_TAG = 'ble-v4';
 const BUF_LENGTH = 4096;
 const T50M_BUF_LENGTH = 40000;
 
@@ -422,22 +422,80 @@ export interface T5080EncodedChunk {
   speed: number;
 }
 
+export type BleChunkMode = 'one-stream' | 'single-buf' | 'merged-51' | 'merged';
+
+const BLE_CHUNK_MODE_KEY = 't50m_ble_chunk_mode';
+
+export const BLE_CHUNK_MODE_OPTIONS: ReadonlyArray<{
+  id: BleChunkMode;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'one-stream', label: '1 Stream', desc: 'Single LZMA chunk (≤8 bufs, spd=51)' },
+  { id: 'single-buf', label: '1 Buf / Chunk', desc: '4 KB per chunk (USB-style, spd=51)' },
+  { id: 'merged-51', label: 'Merged ≤2 KB', desc: 'Max 4 frames/chunk, spd=51' },
+  { id: 'merged', label: 'Legacy ≤4 KB', desc: 'Original split, spd=n*6+3' },
+];
+
+export function getBleChunkMode(): BleChunkMode {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(BLE_CHUNK_MODE_KEY) : null;
+    if (
+      saved === 'one-stream' ||
+      saved === 'single-buf' ||
+      saved === 'merged-51' ||
+      saved === 'merged'
+    ) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'one-stream';
+}
+
+export function setBleChunkMode(mode: BleChunkMode): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BLE_CHUNK_MODE_KEY, mode);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 /**
  * Compress T5080 page buffers into LZMA chunks.
- * For Bluetooth (4096-byte buffer cap), merges up to 8 consecutive buffers while the
- * LZMA stream stays <= 4096 bytes. Returns `speed = firstN >= buffers.length ? 51 : firstN * 6 + 3`.
+ * Supports selectable BLE chunking modes for hardware compatibility on T50M Pro (`T50ProJ`).
  */
 export function encodeT5080PageChunks(
   buffers: Uint8Array[],
-  useBtChunking: boolean
+  useBtChunking: boolean,
+  mode: BleChunkMode = 'one-stream'
 ): T5080EncodedChunk[] {
-  if (!useBtChunking) {
+  if (!useBtChunking || mode === 'single-buf') {
     return buffers.map((buf) => ({
       data: compressT5080Buffer(buf),
       speed: 51,
     }));
   }
 
+  if (mode === 'one-stream') {
+    const out: T5080EncodedChunk[] = [];
+    for (let offset = 0; offset < buffers.length; offset += 8) {
+      const n = Math.min(8, buffers.length - offset);
+      const merged = new Uint8Array(n * buffers[offset].length);
+      for (let i = 0; i < n; i++) merged.set(buffers[offset + i], i * buffers[offset].length);
+      out.push({
+        data: compressT5080Buffer(merged),
+        speed: 51,
+      });
+    }
+    return out;
+  }
+
+  const maxCompBytes = mode === 'merged-51' ? 2000 : 4000;
+  const fixedSpeed51 = mode === 'merged-51';
   const out: T5080EncodedChunk[] = [];
   let offset = 0;
   let firstN = 0;
@@ -449,9 +507,7 @@ export function encodeT5080PageChunks(
       const merged = new Uint8Array(n * buffers[offset].length);
       for (let i = 0; i < n; i++) merged.set(buffers[offset + i], i * buffers[offset].length);
       const comp = compressT5080Buffer(merged);
-      // Keep BLE chunks <= 4000 bytes (at most 8 x 500-byte frames) to avoid overflowing
-      // smaller UART/BLE receive buffers on dense, high-entropy labels such as large QR codes.
-      if (comp.length <= 4000 || n === 1) {
+      if (comp.length <= maxCompBytes || n === 1) {
         chosen = comp;
         chosenN = n;
         break;
@@ -460,7 +516,7 @@ export function encodeT5080PageChunks(
     if (offset === 0) firstN = chosenN;
     out.push({
       data: chosen ?? compressT5080Buffer(buffers[offset]),
-      speed: firstN >= buffers.length ? 51 : firstN * 6 + 3,
+      speed: fixedSpeed51 || firstN >= buffers.length ? 51 : firstN * 6 + 3,
     });
     offset += chosenN;
   }
@@ -1643,6 +1699,7 @@ export async function connectBlePrinter(
     jobStartMs = Date.now();
     jobMinMv = Number.POSITIVE_INFINITY;
     jobMaxTmp = 0;
+    const chunkMode = getBleChunkMode();
     const sequence: T5080EncodedChunk[][] = [];
     let totalBufs = 0;
     for (let c = 0; c < totalCopies; c++) {
@@ -1658,12 +1715,12 @@ export async function connectBlePrinter(
         bufferLength: BUF_LENGTH,
       });
       totalBufs += buffers.length;
-      sequence.push(encodeT5080PageChunks(buffers, true));
+      sequence.push(encodeT5080PageChunks(buffers, true, chunkMode));
     }
     pushLog({
       dir: 'INFO',
       label: 'JOB',
-      hex: `${PROTOCOL_BUILD_TAG} ${job.widthDots}x${job.heightDots}px mat=${detectedPaperType} dens=${density} bufs=${totalBufs} chunks=${sequence.map((x) => x.length).join(',')}`,
+      hex: `${PROTOCOL_BUILD_TAG} mode=${chunkMode} ${job.widthDots}x${job.heightDots}px mat=${detectedPaperType} dens=${density} bufs=${totalBufs} chunks=${sequence.map((x) => x.length).join(',')}`,
     });
 
     const assertPrintable = (s: PrinterStatus, phase: string) => {
