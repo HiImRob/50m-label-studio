@@ -13,6 +13,11 @@ import { SavedLabelsSheet } from './components/SavedLabelsSheet';
 import { TopBar } from './components/TopBar';
 import { DEFAULT_ROLL_SPEC } from './data/rolls';
 import {
+  APP_BUILD_TIME,
+  APP_VERSION_LABEL,
+  forceCheckForAppUpdate,
+} from './version';
+import {
   SavedLabelRecord,
   clearRecentLabels,
   deleteRecentLabel,
@@ -605,6 +610,21 @@ export default function App() {
             </section>
           </div>
         </div>
+
+        <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-mono-tabular text-[#6B7480]">
+          <span>
+            {APP_VERSION_LABEL} · built {APP_BUILD_TIME}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void forceCheckForAppUpdate();
+            }}
+            className="underline underline-offset-2 hover:text-[#111315] transition-colors"
+          >
+            Check update
+          </button>
+        </footer>
       </main>
 
       {/* Mobile thumb-zone bottom bar (compact <= 64px to stay well under 15% sticky height cap) */}

@@ -16,6 +16,7 @@ import {
   BleDiagnostics,
   getBrowserTransportCapabilities,
 } from '../services/supvanProtocol';
+import { APP_BUILD_TIME, APP_VERSION_LABEL } from '../version';
 import {
   LabelRollSpec,
   PrinterDeviceState,
@@ -270,6 +271,7 @@ export function PrinterConnectionSheet({
                     type="button"
                     onClick={async () => {
                       const summary = [
+                        `Version: ${APP_VERSION_LABEL} (${APP_BUILD_TIME})`,
                         `Device: ${diagnostics.deviceName}`,
                         `Active Mode: ${diagnostics.activeProfileLabel ?? 'unmatched'}`,
                         `Write UUID: ${diagnostics.selectedWriteUuid ?? 'none'}`,
@@ -313,6 +315,7 @@ export function PrinterConnectionSheet({
                   <span className={diagnostics.activeProfileLabel ? 'text-[#157347] font-semibold' : 'text-[#9E310E]'}>
                     {diagnostics.activeProfileLabel ?? 'unmatched'}
                   </span>
+                  <span className="text-[#59626D]"> · {APP_VERSION_LABEL}</span>
                 </div>
                 <div>Write: {diagnostics.selectedWriteUuid ?? 'none'}</div>
                 <div>Notify: {diagnostics.selectedNotifyUuid ?? 'none'}</div>

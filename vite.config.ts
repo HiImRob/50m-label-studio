@@ -20,9 +20,13 @@ function resolveBasePath(): string {
 
 export default defineConfig(() => {
   const base = resolveBasePath();
+  const buildTime = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 
   return {
     base,
+    define: {
+      __APP_BUILD_TIME__: JSON.stringify(buildTime),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -63,6 +67,8 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

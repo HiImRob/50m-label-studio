@@ -27,6 +27,7 @@ export const T50M_PRODUCT_ID = 0x2070;
 
 export const REPORT_SIZE = 64;
 export const T5080_HEAD_DOTS = 384; // 48 mm @ 8 dots/mm (203 DPI)
+export const PROTOCOL_BUILD_TAG = 'ble-v2';
 const BUF_LENGTH = 4096;
 const T50M_BUF_LENGTH = 40000;
 
@@ -1159,8 +1160,10 @@ export async function connectBlePrinter(
 
   const pushLog = (entry: ProtocolLogEntry) => {
     logs.push(entry);
-    if (logs.length > 64) logs.shift();
+    if (logs.length > 240) logs.shift();
   };
+  let suppressPollLog = false;
+  let lastLoggedStaKey = '';
 
   for (const service of services) {
     discoveredServiceIds.push(service.uuid.slice(0, 8));
@@ -1216,11 +1219,13 @@ export async function connectBlePrinter(
             copy.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
             lastNotifyPayload = copy;
             rxPacketCount++;
-            pushLog({
-              dir: 'RX',
-              label: ch.uuid.slice(4, 8),
-              hex: bytesToHex(copy),
-            });
+            if (!suppressPollLog) {
+              pushLog({
+                dir: 'RX',
+                label: ch.uuid.slice(4, 8),
+                hex: bytesToHex(copy),
+              });
+            }
             decoder.receive(copy);
             const w = rxWaiter;
             rxWaiter = null;
@@ -1305,11 +1310,13 @@ export async function connectBlePrinter(
     pauseMs = 0
   ) => {
     txBytesSent += payload.length;
-    pushLog({
-      dir: 'TX',
-      label: `${targetChar.uuid.slice(4, 8)}:${label}`,
-      hex: bytesToHex(payload),
-    });
+    if (!suppressPollLog) {
+      pushLog({
+        dir: 'TX',
+        label: `${targetChar.uuid.slice(4, 8)}:${label}`,
+        hex: bytesToHex(payload),
+      });
+    }
     for (let offset = 0; offset < payload.length; offset += chunkSize) {
       if (offset > 0 && pauseMs > 0) await sleep(pauseMs);
       const piece = payload.slice(offset, offset + chunkSize);
@@ -1416,7 +1423,8 @@ export async function connectBlePrinter(
     a = 0,
     b = 0,
     timeoutMs = 4000,
-    retry = true
+    retry = true,
+    quiet = false
   ): Promise<Uint8Array> =>
     serializeBle(async () => {
       const profile = activeProfile ?? {
@@ -1427,18 +1435,24 @@ export async function connectBlePrinter(
         label: 'default-7e5a',
       };
       const frame = btCommandFrame(cmd, a, b);
-      for (let attempt = 0; attempt < (retry ? 2 : 1); attempt++) {
-        decoder.clear();
-        await writeRaw(
-          profile.char,
-          frame,
-          16,
-          profile.preferAck,
-          `7E-${cmd.toString(16).toUpperCase()}`
-        );
-        await sleep(10);
-        const reply = await decoder.next((f) => f[7] === cmd, timeoutMs);
-        if (reply) return reply;
+      const prevSuppress = suppressPollLog;
+      if (quiet) suppressPollLog = true;
+      try {
+        for (let attempt = 0; attempt < (retry ? 2 : 1); attempt++) {
+          decoder.clear();
+          await writeRaw(
+            profile.char,
+            frame,
+            16,
+            profile.preferAck,
+            `7E-${cmd.toString(16).toUpperCase()}`
+          );
+          await sleep(10);
+          const reply = await decoder.next((f) => f[7] === cmd, timeoutMs);
+          if (reply) return reply;
+        }
+      } finally {
+        suppressPollLog = prevSuppress;
       }
       throw new PrinterError(
         `Printer did not respond to 7E 5A command 0x${cmd.toString(16).toUpperCase()} over Bluetooth.`,
@@ -1508,13 +1522,24 @@ export async function connectBlePrinter(
       }
     });
 
-  const getBtStatus = async (): Promise<PrinterStatus> => {
-    const f = await btCommand(BT_CMD.INQUIRY_STA);
+  const getBtStatus = async (quiet = false): Promise<PrinterStatus> => {
+    const f = await btCommand(BT_CMD.INQUIRY_STA, 0, 0, 4000, true, quiet);
     const s = parseT5080Status(asUsbReportFromBtFrame(f));
     coverClosed = !s.coverOpen;
     if (f.length >= 26) {
       const volts = (f[24] | (f[25] << 8)) / 1000;
       if (volts > 0) batteryPercent = btBatteryPercentFromVoltage(volts);
+    }
+    if (quiet) {
+      const key = bytesToHex(f.subarray(14, 17));
+      if (key !== lastLoggedStaKey) {
+        lastLoggedStaKey = key;
+        pushLog({
+          dir: 'INFO',
+          label: 'STA',
+          hex: `${bytesToHex(f.subarray(14, 24))} pg=${s.pagesPrinted}`,
+        });
+      }
     }
     return s;
   };
@@ -1600,7 +1625,9 @@ export async function connectBlePrinter(
     let chunksSent = 0;
 
     job.onStatus?.('Preparing T5080 LZMA buffers...', 0, totalCopies);
+    lastLoggedStaKey = '';
     const sequence: T5080EncodedChunk[][] = [];
+    let totalBufs = 0;
     for (let c = 0; c < totalCopies; c++) {
       const { buffers } = buildT5080Buffers({
         pixelGrid: job.pixelGrid,
@@ -1613,8 +1640,14 @@ export async function connectBlePrinter(
         mat: detectedPaperType,
         bufferLength: BUF_LENGTH,
       });
+      totalBufs += buffers.length;
       sequence.push(encodeT5080PageChunks(buffers, true));
     }
+    pushLog({
+      dir: 'INFO',
+      label: 'JOB',
+      hex: `${PROTOCOL_BUILD_TAG} ${job.widthDots}x${job.heightDots}px mat=${detectedPaperType} bufs=${totalBufs} chunks=${sequence.map((x) => x.length).join(',')}`,
+    });
 
     const assertPrintable = (s: PrinterStatus, phase: string) => {
       const err = btPrintErrors(s);
@@ -1631,7 +1664,7 @@ export async function connectBlePrinter(
     let s: PrinterStatus;
     for (let tries = 0; ; tries++) {
       await sleep(100, job.signal);
-      s = await getBtStatus();
+      s = await getBtStatus(true);
       if (s.printing) {
         throw new PrinterError('Printer is already printing, try again shortly.', 'status');
       }
@@ -1646,7 +1679,7 @@ export async function connectBlePrinter(
     try {
       for (let tries = 0; ; tries++) {
         await sleep(100, job.signal);
-        s = await getBtStatus();
+        s = await getBtStatus(true);
         assertPrintable(s, 'during start/retract');
         if (s.printing) break;
         if (tries >= 60) throw new PrinterError('Printer did not start printing.', 'timeout');
@@ -1661,7 +1694,7 @@ export async function connectBlePrinter(
           const chunkLabel = `${ci + 1}/${chunks.length}`;
           let bufferReady = false;
           for (let guard = 0; guard < 400; guard++) {
-            s = await getBtStatus();
+            s = await getBtStatus(true);
             assertPrintable(s, `before chunk ${chunkLabel}`);
             if (!s.printing && !s.busy && !s.warnings.includes('Low battery, please charge')) {
               throw new PrinterError('Printing was stopped on the device.', 'status');
@@ -1707,7 +1740,7 @@ export async function connectBlePrinter(
       let finishedCleanly = false;
       for (let tries = 0; tries < 1200; tries++) {
         await sleep(100, job.signal);
-        s = await getBtStatus();
+        s = await getBtStatus(true);
         assertPrintable(s, 'while printing');
         job.onStatus?.(
           `Printing ${Math.min(totalCopies, s.pagesPrinted + 1)} of ${totalCopies}...`,
