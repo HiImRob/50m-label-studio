@@ -79,7 +79,7 @@ export function IconPickerSheet({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search icons by name or use (e.g. fragile, wifi, cable)..."
+              placeholder="Search icons (e.g. wash, iron, fragile, wifi)..."
               className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-[#CFD5DC] bg-[#F8F9FA] text-sm text-[#111315] focus:outline-none focus:border-[#D84A1B] focus:bg-white"
             />
           </div>

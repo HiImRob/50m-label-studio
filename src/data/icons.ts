@@ -1,5 +1,6 @@
 export type IconCategory =
   | 'All'
+  | 'Laundry'
   | 'Logistics'
   | 'Safety'
   | 'Hardware'
@@ -15,10 +16,17 @@ export interface FlatIconDef {
   // or filled shapes so thermal 203 DPI output remains crisp at small millimeter sizes.
   strokes: string[];
   fills?: string[];
+  textLabel?: {
+    text: string;
+    x: number;
+    y: number;
+    fontSize: number;
+  };
 }
 
 export const ICON_CATEGORIES: IconCategory[] = [
   'All',
+  'Laundry',
   'Logistics',
   'Safety',
   'Hardware',
@@ -501,6 +509,253 @@ export const FLAT_ICON_LIBRARY: FlatIconDef[] = [
     keywords: ['vip', 'urgent', 'featured', 'grade'],
     strokes: [
       'M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9L12 3z',
+    ],
+  },
+
+  // LAUNDRY & GARMENT CARE (ISO 3758 inspired, tuned for 203 DPI thermal crispness)
+  {
+    id: 'wash-normal',
+    name: 'Machine Wash',
+    category: 'Laundry',
+    keywords: ['laundry', 'wash', 'care', 'tub', 'clothing', 'garment'],
+    strokes: [
+      'M3 6l2 13h14l2-13',
+      'M4.2 10.5q2.6 1.5 5.2 0t5.2 0 5.2 0',
+    ],
+  },
+  {
+    id: 'wash-30',
+    name: 'Wash 30°C',
+    category: 'Laundry',
+    keywords: ['laundry', 'wash', 'cold', 'cool', '30', 'care'],
+    strokes: [
+      'M3 5l2 15h14l2-15',
+      'M3.8 9.2q2.7 1.3 5.4 0t5.4 0 5.4 0',
+    ],
+    textLabel: { text: '30', x: 12, y: 15, fontSize: 7.5 },
+  },
+  {
+    id: 'wash-40',
+    name: 'Wash 40°C',
+    category: 'Laundry',
+    keywords: ['laundry', 'wash', 'warm', '40', 'care'],
+    strokes: [
+      'M3 5l2 15h14l2-15',
+      'M3.8 9.2q2.7 1.3 5.4 0t5.4 0 5.4 0',
+    ],
+    textLabel: { text: '40', x: 12, y: 15, fontSize: 7.5 },
+  },
+  {
+    id: 'wash-60',
+    name: 'Wash 60°C',
+    category: 'Laundry',
+    keywords: ['laundry', 'wash', 'hot', '60', 'care'],
+    strokes: [
+      'M3 5l2 15h14l2-15',
+      'M3.8 9.2q2.7 1.3 5.4 0t5.4 0 5.4 0',
+    ],
+    textLabel: { text: '60', x: 12, y: 15, fontSize: 7.5 },
+  },
+  {
+    id: 'wash-delicate',
+    name: 'Gentle Wash',
+    category: 'Laundry',
+    keywords: ['laundry', 'delicate', 'gentle', 'mild', 'care'],
+    strokes: [
+      'M3 5l2 11h14l2-11',
+      'M4.2 9q2.6 1.4 5.2 0t5.2 0 5.2 0',
+      'M5 20h14',
+    ],
+  },
+  {
+    id: 'hand-wash',
+    name: 'Hand Wash',
+    category: 'Laundry',
+    keywords: ['laundry', 'hand', 'handwash', 'only', 'delicate', 'care'],
+    strokes: [
+      'M3 10.5l2 9.5h14l2-9.5',
+      'M3.8 14Q6.5 15.3 9.2 14',
+      'M15 14Q17.6 15.3 20.2 14',
+      'M14.5 3.5l-2.8 5.2-2.2-.3c-1.3-.2-1.8 1.5-.6 2.3l1.6 1.2-.3 2.8c-.1 1.2 1.5 1.8 2.3.8l4.8-8.8',
+    ],
+  },
+  {
+    id: 'do-not-wash',
+    name: 'Do Not Wash',
+    category: 'Laundry',
+    keywords: ['laundry', 'no wash', 'dont wash', 'spot clean', 'care'],
+    strokes: [
+      'M3 6l2 13h14l2-13',
+      'M4.2 10.5q2.6 1.4 5.2 0t5.2 0 5.2 0',
+      'M4 4l16 16',
+      'M20 4L4 20',
+    ],
+  },
+  {
+    id: 'bleach-allowed',
+    name: 'Bleach OK',
+    category: 'Laundry',
+    keywords: ['laundry', 'bleach', 'chlorine', 'triangle', 'care'],
+    strokes: [
+      'M12 4L3 19h18L12 4z',
+    ],
+  },
+  {
+    id: 'bleach-non-chlorine',
+    name: 'Non-Chlorine',
+    category: 'Laundry',
+    keywords: ['laundry', 'bleach', 'color safe', 'oxygen', 'care'],
+    strokes: [
+      'M12 4L3 19h18L12 4z',
+      'M7.5 19L14.2 7.8',
+      'M12 19L16.5 11.5',
+    ],
+  },
+  {
+    id: 'do-not-bleach',
+    name: 'No Bleach',
+    category: 'Laundry',
+    keywords: ['laundry', 'bleach', 'dont bleach', 'chlorine', 'care'],
+    strokes: [
+      'M12 4L3 19h18L12 4z',
+      'M5 5l14 14',
+      'M19 5L5 19',
+    ],
+  },
+  {
+    id: 'iron-low',
+    name: 'Iron Low',
+    category: 'Laundry',
+    keywords: ['laundry', 'iron', 'cool', 'low heat', 'press', 'care'],
+    strokes: [
+      'M3 17c0-3.5 3.5-6 8.5-6H19l2 6H3z',
+      'M8 7h8.5l2.5 4',
+    ],
+    fills: ['M12 15.3a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6z'],
+  },
+  {
+    id: 'iron-medium',
+    name: 'Iron Medium',
+    category: 'Laundry',
+    keywords: ['laundry', 'iron', 'warm', 'medium heat', 'press', 'care'],
+    strokes: [
+      'M3 17c0-3.5 3.5-6 8.5-6H19l2 6H3z',
+      'M8 7h8.5l2.5 4',
+    ],
+    fills: [
+      'M9.5 15.2a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5z',
+      'M14.5 15.2a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5z',
+    ],
+  },
+  {
+    id: 'iron-high',
+    name: 'Iron High',
+    category: 'Laundry',
+    keywords: ['laundry', 'iron', 'hot', 'high heat', 'cotton', 'care'],
+    strokes: [
+      'M3 17c0-3.5 3.5-6 8.5-6H19l2 6H3z',
+      'M8 7h8.5l2.5 4',
+    ],
+    fills: [
+      'M8 15.1a1.15 1.15 0 1 0 0-2.3 1.15 1.15 0 0 0 0 2.3z',
+      'M12 15.1a1.15 1.15 0 1 0 0-2.3 1.15 1.15 0 0 0 0 2.3z',
+      'M16 15.1a1.15 1.15 0 1 0 0-2.3 1.15 1.15 0 0 0 0 2.3z',
+    ],
+  },
+  {
+    id: 'do-not-iron',
+    name: 'Do Not Iron',
+    category: 'Laundry',
+    keywords: ['laundry', 'iron', 'dont iron', 'no iron', 'no press', 'care'],
+    strokes: [
+      'M3 17c0-3.5 3.5-6 8.5-6H19l2 6H3z',
+      'M8 7h8.5l2.5 4',
+      'M4 5l16 15',
+      'M20 5L4 20',
+    ],
+  },
+  {
+    id: 'tumble-dry',
+    name: 'Tumble Dry',
+    category: 'Laundry',
+    keywords: ['laundry', 'dryer', 'dry', 'machine dry', 'care'],
+    strokes: [
+      'M4 4h16v16H4z',
+      'M12 17.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z',
+    ],
+  },
+  {
+    id: 'tumble-dry-low',
+    name: 'Tumble Low',
+    category: 'Laundry',
+    keywords: ['laundry', 'dryer', 'low heat', 'gentle dry', 'care'],
+    strokes: [
+      'M4 4h16v16H4z',
+      'M12 17.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z',
+    ],
+    fills: ['M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z'],
+  },
+  {
+    id: 'do-not-tumble-dry',
+    name: 'No Tumble Dry',
+    category: 'Laundry',
+    keywords: ['laundry', 'dryer', 'dont tumble', 'air dry', 'care'],
+    strokes: [
+      'M4 4h16v16H4z',
+      'M12 17.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z',
+      'M3 3l18 18',
+      'M21 3L3 21',
+    ],
+  },
+  {
+    id: 'line-dry',
+    name: 'Line Dry',
+    category: 'Laundry',
+    keywords: ['laundry', 'hang dry', 'air dry', 'clothesline', 'care'],
+    strokes: [
+      'M4 4h16v16H4z',
+      'M4 6Q12 12 20 6',
+    ],
+  },
+  {
+    id: 'dry-flat',
+    name: 'Dry Flat',
+    category: 'Laundry',
+    keywords: ['laundry', 'flat', 'sweater', 'wool', 'air dry', 'care'],
+    strokes: [
+      'M4 4h16v16H4z',
+      'M7.5 12h9',
+    ],
+  },
+  {
+    id: 'dry-in-shade',
+    name: 'Dry in Shade',
+    category: 'Laundry',
+    keywords: ['laundry', 'shade', 'no sun', 'air dry', 'care'],
+    strokes: [
+      'M4 4h16v16H4z',
+      'M4 11L11 4',
+      'M4 16L16 4',
+    ],
+  },
+  {
+    id: 'dry-clean',
+    name: 'Dry Clean',
+    category: 'Laundry',
+    keywords: ['laundry', 'dry clean', 'professional', 'solvent', 'care'],
+    strokes: [
+      'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
+    ],
+  },
+  {
+    id: 'do-not-dry-clean',
+    name: 'No Dry Clean',
+    category: 'Laundry',
+    keywords: ['laundry', 'dry clean', 'dont dry clean', 'care'],
+    strokes: [
+      'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
+      'M4 4l16 16',
+      'M20 4L4 20',
     ],
   },
 ];

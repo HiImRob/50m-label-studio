@@ -212,6 +212,12 @@ export function rasterizeLabelToBitmap(
           ctx.fill(p);
         }
       }
+      if (icon.textLabel) {
+        ctx.font = `700 ${icon.textLabel.fontSize}px "Public Sans", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(icon.textLabel.text, icon.textLabel.x, icon.textLabel.y);
+      }
       ctx.restore();
       cursorY += targetPx;
     }

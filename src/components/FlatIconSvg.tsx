@@ -34,6 +34,21 @@ export function FlatIconSvg({
       {icon.fills?.map((d, i) => (
         <path key={`f-${i}`} d={d} fill={color} stroke="none" />
       ))}
+      {icon.textLabel && (
+        <text
+          x={icon.textLabel.x}
+          y={icon.textLabel.y}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={color}
+          stroke="none"
+          fontSize={icon.textLabel.fontSize}
+          fontWeight="700"
+          fontFamily='"Public Sans", system-ui, sans-serif'
+        >
+          {icon.textLabel.text}
+        </text>
+      )}
     </svg>
   );
 }
