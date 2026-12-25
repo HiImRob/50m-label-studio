@@ -51,7 +51,7 @@ No vendor app account. No cloud uploads. No bloat. Just open it on your phone, t
 
 1. Open your deployed **GitHub Pages** URL in **Google Chrome** on Android:
    ```text
-   https://<your-username>.github.io/<your-repo-name>/
+   https://hiimrob.github.io/50m-label-studio/
    ```
 2. Tap the **Install** banner (or tap Chrome's **⋮** menu → **Install app** / **Add to Home screen**).
 3. Launch **T50M Studio** from your home screen.
