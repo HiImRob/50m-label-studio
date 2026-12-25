@@ -1,6 +1,6 @@
 import { PROTOCOL_BUILD_TAG } from './services/supvanProtocol';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 export const APP_BUILD_TAG = PROTOCOL_BUILD_TAG;
 export const APP_BUILD_TIME =
   typeof __APP_BUILD_TIME__ !== 'undefined' ? __APP_BUILD_TIME__ : 'dev';

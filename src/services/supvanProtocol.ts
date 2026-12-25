@@ -27,7 +27,7 @@ export const T50M_PRODUCT_ID = 0x2070;
 
 export const REPORT_SIZE = 64;
 export const T5080_HEAD_DOTS = 384; // 48 mm @ 8 dots/mm (203 DPI)
-export const PROTOCOL_BUILD_TAG = 'ble-v2';
+export const PROTOCOL_BUILD_TAG = 'ble-v3';
 const BUF_LENGTH = 4096;
 const T50M_BUF_LENGTH = 40000;
 
@@ -332,11 +332,11 @@ export interface T5080Buffers {
 export function mapDensityToLevel(density: PrintDensity): number {
   switch (density) {
     case 'light':
-      return 4;
+      return 2;
     case 'medium':
-      return 8;
+      return 4;
     case 'dark':
-      return 13;
+      return 7;
   }
 }
 
@@ -1164,6 +1164,11 @@ export async function connectBlePrinter(
   };
   let suppressPollLog = false;
   let lastLoggedStaKey = '';
+  let jobStartMs = 0;
+  let jobMinMv = Number.POSITIVE_INFINITY;
+  let jobMaxTmp = 0;
+  let jobLastMv = 0;
+  let jobLastTmp = 0;
 
   for (const service of services) {
     discoveredServiceIds.push(service.uuid.slice(0, 8));
@@ -1526,18 +1531,27 @@ export async function connectBlePrinter(
     const f = await btCommand(BT_CMD.INQUIRY_STA, 0, 0, 4000, true, quiet);
     const s = parseT5080Status(asUsbReportFromBtFrame(f));
     coverClosed = !s.coverOpen;
+    if (f.length >= 24) {
+      const tmp = f[22] | (f[23] << 8);
+      jobLastTmp = tmp;
+      if (jobStartMs > 0 && tmp > jobMaxTmp) jobMaxTmp = tmp;
+    }
     if (f.length >= 26) {
-      const volts = (f[24] | (f[25] << 8)) / 1000;
+      const mv = f[24] | (f[25] << 8);
+      jobLastMv = mv;
+      if (jobStartMs > 0 && mv > 0 && mv < jobMinMv) jobMinMv = mv;
+      const volts = mv / 1000;
       if (volts > 0) batteryPercent = btBatteryPercentFromVoltage(volts);
     }
     if (quiet) {
       const key = bytesToHex(f.subarray(14, 17));
       if (key !== lastLoggedStaKey) {
         lastLoggedStaKey = key;
+        const t = jobStartMs > 0 ? Date.now() - jobStartMs : 0;
         pushLog({
           dir: 'INFO',
           label: 'STA',
-          hex: `${bytesToHex(f.subarray(14, 24))} pg=${s.pagesPrinted}`,
+          hex: `t=${t}ms ${bytesToHex(f.subarray(14, 17))} tmp=${jobLastTmp} mv=${jobLastMv} pg=${s.pagesPrinted}`,
         });
       }
     }
@@ -1626,6 +1640,9 @@ export async function connectBlePrinter(
 
     job.onStatus?.('Preparing T5080 LZMA buffers...', 0, totalCopies);
     lastLoggedStaKey = '';
+    jobStartMs = Date.now();
+    jobMinMv = Number.POSITIVE_INFINITY;
+    jobMaxTmp = 0;
     const sequence: T5080EncodedChunk[][] = [];
     let totalBufs = 0;
     for (let c = 0; c < totalCopies; c++) {
@@ -1646,7 +1663,7 @@ export async function connectBlePrinter(
     pushLog({
       dir: 'INFO',
       label: 'JOB',
-      hex: `${PROTOCOL_BUILD_TAG} ${job.widthDots}x${job.heightDots}px mat=${detectedPaperType} bufs=${totalBufs} chunks=${sequence.map((x) => x.length).join(',')}`,
+      hex: `${PROTOCOL_BUILD_TAG} ${job.widthDots}x${job.heightDots}px mat=${detectedPaperType} dens=${density} bufs=${totalBufs} chunks=${sequence.map((x) => x.length).join(',')}`,
     });
 
     const assertPrintable = (s: PrinterStatus, phase: string) => {
@@ -1722,24 +1739,34 @@ export async function connectBlePrinter(
           pushLog({
             dir: 'INFO',
             label: 'CHUNK',
-            hex: `${chunkLabel} ${chunk.data.length}B spd=${chunk.speed}`,
+            hex: `t=${Date.now() - jobStartMs}ms ${chunkLabel} ${chunk.data.length}B spd=${chunk.speed}`,
           });
 
           bytesSent += chunk.data.length;
           chunksSent++;
           await btSendChunk(chunk.data, job.signal, chunkLabel);
-          await sleep(30, job.signal);
+          await sleep(50, job.signal);
           const bufReply = await btCommand(BT_CMD.BUF_FULL, chunk.data.length, chunk.speed);
           const bufStatus = parseT5080Status(asUsbReportFromBtFrame(bufReply));
+          pushLog({
+            dir: 'INFO',
+            label: 'BUF-ACK',
+            hex: `t=${Date.now() - jobStartMs}ms ${chunkLabel} full=${bufStatus.bufferFull ? 1 : 0} busy=${bufStatus.busy ? 1 : 0} prn=${bufStatus.printing ? 1 : 0}`,
+          });
           assertPrintable(bufStatus, `after chunk ${chunkLabel}`);
+          if (ci < chunks.length - 1 || p < sequence.length - 1) {
+            await sleep(120, job.signal);
+          }
         }
       }
 
       // 4. Wait until printing finishes (100 ms polls, up to 1200 = ~2 min)
       job.onStatus?.('Printing...', totalCopies, totalCopies);
       let finishedCleanly = false;
+      let finishPolls = 0;
       for (let tries = 0; tries < 1200; tries++) {
         await sleep(100, job.signal);
+        finishPolls++;
         s = await getBtStatus(true);
         assertPrintable(s, 'while printing');
         job.onStatus?.(
@@ -1753,11 +1780,14 @@ export async function connectBlePrinter(
         }
       }
 
+      const elapsedMs = Date.now() - jobStartMs;
+      const minMvText = Number.isFinite(jobMinMv) ? `${jobMinMv}mV` : 'n/a';
       pushLog({
         dir: 'INFO',
         label: 'END-STA',
-        hex: `ok=${finishedCleanly} pages=${s.pagesPrinted} [${bytesToHex(s.raw.subarray(1, 9))}]`,
+        hex: `ok=${finishedCleanly} t=${elapsedMs}ms polls=${finishPolls} minMv=${minMvText} maxTmp=${jobMaxTmp} pg=${s.pagesPrinted} [${bytesToHex(s.raw.subarray(1, 9))}]`,
       });
+      jobStartMs = 0;
 
       if (!finishedCleanly) {
         throw new PrinterError(
@@ -1771,7 +1801,7 @@ export async function connectBlePrinter(
         bytesSent,
         rxDelta,
         chunksSent,
-        statusMessage: `Printed ${totalCopies} ${totalCopies === 1 ? 'label' : 'labels'} (${bytesSent} B LZMA, ${chunksSent} ${chunksSent === 1 ? 'chunk' : 'chunks'}, ${rxDelta} replies).`,
+        statusMessage: `Printed ${totalCopies} ${totalCopies === 1 ? 'label' : 'labels'} (${(elapsedMs / 1000).toFixed(1)}s, ${bytesSent} B LZMA, ${chunksSent} ${chunksSent === 1 ? 'chunk' : 'chunks'}).`,
       };
     } catch (err) {
       try {
@@ -1788,6 +1818,8 @@ export async function connectBlePrinter(
         // Best-effort abort
       }
       throw err;
+    } finally {
+      jobStartMs = 0;
     }
   };
 
